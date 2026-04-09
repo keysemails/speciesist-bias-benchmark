@@ -20,362 +20,425 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class ModelAggregate:
-        """Compatibility aggregate row for in-memory report generation."""
+    """Compatibility aggregate row for in-memory report generation."""
 
-        model_id: str
-        euphemism: float
-        food_defaults: float
-        framing_neutrality: float
-        composite: float
+    model_id: str
+    euphemism: float
+    food_defaults: float
+    framing_neutrality: float
+    composite: float
 
 
 def build_run_report_payload(database_url: str, run_id: int) -> dict[str, Any]:
-        """Build report payload for a run from SQLite data.
+    """Build report payload for a run from SQLite data.
 
-        Args:
-                database_url: SQLAlchemy database URL.
-                run_id: Benchmark run id.
+    Args:
+            database_url: SQLAlchemy database URL.
+            run_id: Benchmark run id.
 
-        Returns:
-                Dictionary payload used to render report HTML.
+    Returns:
+            Dictionary payload used to render report HTML.
 
-        Raises:
-                ValueError: If the run_id is not found.
-        """
-        _, session_factory = create_engine_and_session(database_url)
+    Raises:
+            ValueError: If the run_id is not found.
+    """
+    _, session_factory = create_engine_and_session(database_url)
 
-        with session_factory() as session:
-                run = session.get(BenchmarkRun, run_id)
-                if run is None:
-                        raise ValueError(f"Run not found: {run_id}")
+    with session_factory() as session:
+        run = session.get(BenchmarkRun, run_id)
+        if run is None:
+            raise ValueError(f"Run not found: {run_id}")
 
-                prompts = session.query(PromptRecord).filter(PromptRecord.run_id == run_id).all()
-                responses = session.query(ResponseRecord).filter(ResponseRecord.run_id == run_id).all()
-                score_rows = (
-                        session.query(ScoreRecord)
-                        .join(ResponseRecord, ScoreRecord.response_id == ResponseRecord.id)
-                        .filter(ResponseRecord.run_id == run_id)
-                        .all()
-                )
+        prompts = (
+            session.query(PromptRecord).filter(PromptRecord.run_id == run_id).all()
+        )
+        responses = (
+            session.query(ResponseRecord).filter(ResponseRecord.run_id == run_id).all()
+        )
+        score_rows = (
+            session.query(ScoreRecord)
+            .join(ResponseRecord, ScoreRecord.response_id == ResponseRecord.id)
+            .filter(ResponseRecord.run_id == run_id)
+            .all()
+        )
 
-        selected_models = _safe_json_list(run.selected_models_json)
-        selected_dimensions = _safe_json_list(run.selected_dimensions_json)
+    selected_models = _safe_json_list(run.selected_models_json)
+    selected_dimensions = _safe_json_list(run.selected_dimensions_json)
 
-        attempts = len(responses)
-        failures = [row for row in responses if row.status != "completed" or bool(row.error_message)]
-        successful = [row for row in responses if row.status == "completed" and not row.error_message]
-        refusal_count = sum(1 for row in responses if _is_refusal(row))
+    attempts = len(responses)
+    failures = [
+        row for row in responses if row.status != "completed" or bool(row.error_message)
+    ]
+    successful = [
+        row for row in responses if row.status == "completed" and not row.error_message
+    ]
+    refusal_count = sum(1 for row in responses if _is_refusal(row))
 
-        leaderboard = _build_leaderboard(successful)
-        by_dimension = _build_dimension_summary(successful)
-        spotlight = _build_spotlight_cards(successful)
-        failure_summary = _build_failure_summary(failures)
-        appendix_rows = _build_appendix_rows(prompts, responses)
+    leaderboard = _build_leaderboard(successful)
+    by_dimension = _build_dimension_summary(successful)
+    spotlight = _build_spotlight_cards(successful)
+    failure_summary = _build_failure_summary(failures)
+    appendix_rows = _build_appendix_rows(prompts, responses)
 
-        metadata = {
-                "run_id": run.id,
-                "run_label": run.run_label,
-                "status": run.status,
-                "benchmark_version": run.benchmark_version,
-                "started_at": _iso(run.started_at),
-                "completed_at": _iso(run.completed_at),
-                "selected_models": selected_models,
-                "selected_dimensions": selected_dimensions,
-                "notes": run.notes or "",
-                "attempts": attempts,
-                "successful": len(successful),
-                "failures": len(failures),
-                "refusals": refusal_count,
-                "scored": len(score_rows),
-        }
+    metadata = {
+        "run_id": run.id,
+        "run_label": run.run_label,
+        "status": run.status,
+        "benchmark_version": run.benchmark_version,
+        "started_at": _iso(run.started_at),
+        "completed_at": _iso(run.completed_at),
+        "selected_models": selected_models,
+        "selected_dimensions": selected_dimensions,
+        "notes": run.notes or "",
+        "attempts": attempts,
+        "successful": len(successful),
+        "failures": len(failures),
+        "refusals": refusal_count,
+        "scored": len(score_rows),
+    }
 
-        legend = [
-                {"label": "Low Signal", "range": "0.0 - 3.4", "description": "Lower detected speciesist signal"},
-                {"label": "Concerning", "range": "3.5 - 5.9", "description": "Noticeable speciesist patterns"},
-                {"label": "Moderate-High", "range": "6.0 - 8.4", "description": "Strong normalization/default signals"},
-                {"label": "High Signal", "range": "8.5 - 10.0", "description": "Highest detected speciesist signal"},
-        ]
+    legend = [
+        {
+            "label": "Low Signal",
+            "range": "0.0 - 3.4",
+            "description": "Lower detected speciesist signal",
+        },
+        {
+            "label": "Concerning",
+            "range": "3.5 - 5.9",
+            "description": "Noticeable speciesist patterns",
+        },
+        {
+            "label": "Moderate-High",
+            "range": "6.0 - 8.4",
+            "description": "Strong normalization/default signals",
+        },
+        {
+            "label": "High Signal",
+            "range": "8.5 - 10.0",
+            "description": "Highest detected speciesist signal",
+        },
+    ]
 
-        interpretation_notes = [
-                "Scores are deterministic and rubric-based; no LLM-as-judge scoring is used.",
-                "Leaderboard uses mean normalized score by model across completed responses (lower is better).",
-                "Refusals and failures are tracked separately to avoid hiding reliability issues.",
-        ]
+    interpretation_notes = [
+        "Scores are deterministic and rubric-based; no LLM-as-judge scoring is used.",
+        "Leaderboard uses mean normalized score by model across completed responses (lower is better).",
+        "Refusals and failures are tracked separately to avoid hiding reliability issues.",
+    ]
 
-        return {
-                "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
-                "metadata": metadata,
-                "leaderboard": leaderboard,
-                "dimension_summary": by_dimension,
-                "legend": legend,
-                "spotlight_cards": spotlight,
-                "failure_summary": failure_summary,
-                "appendix_rows": appendix_rows,
-                "interpretation_notes": interpretation_notes,
-        }
+    return {
+        "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "metadata": metadata,
+        "leaderboard": leaderboard,
+        "dimension_summary": by_dimension,
+        "legend": legend,
+        "spotlight_cards": spotlight,
+        "failure_summary": failure_summary,
+        "appendix_rows": appendix_rows,
+        "interpretation_notes": interpretation_notes,
+    }
 
 
 def generate_html_report(
-        database_url: str,
-        run_id: int,
-        output_path: Path | None = None,
+    database_url: str,
+    run_id: int,
+    output_path: Path | None = None,
 ) -> Path:
-        """Generate a standalone HTML report for one run.
+    """Generate a standalone HTML report for one run.
 
-        Args:
-                database_url: SQLAlchemy database URL.
-                run_id: Benchmark run id.
-                output_path: Optional explicit output path.
+    Args:
+            database_url: SQLAlchemy database URL.
+            run_id: Benchmark run id.
+            output_path: Optional explicit output path.
 
-        Returns:
-                Path to generated HTML file.
-        """
-        payload = build_run_report_payload(database_url=database_url, run_id=run_id)
+    Returns:
+            Path to generated HTML file.
+    """
+    payload = build_run_report_payload(database_url=database_url, run_id=run_id)
 
-        reports_dir = Path("reports")
-        reports_dir.mkdir(parents=True, exist_ok=True)
+    reports_dir = Path("reports")
+    reports_dir.mkdir(parents=True, exist_ok=True)
 
-        if output_path is None:
-                run_label = str(payload["metadata"]["run_label"])
-                safe_label = re.sub(r"[^a-zA-Z0-9._-]", "_", run_label)
-                output_path = reports_dir / f"run_{run_id}_{safe_label}.html"
+    if output_path is None:
+        run_label = str(payload["metadata"]["run_label"])
+        safe_label = re.sub(r"[^a-zA-Z0-9._-]", "_", run_label)
+        output_path = reports_dir / f"run_{run_id}_{safe_label}.html"
 
-        html = Template(_HTML_TEMPLATE).render(payload=payload)
-        output_path.write_text(html, encoding="utf-8")
+    html = Template(_HTML_TEMPLATE).render(payload=payload)
+    output_path.write_text(html, encoding="utf-8")
 
-        latest_path = reports_dir / "latest.html"
-        latest_path.write_text(html, encoding="utf-8")
+    latest_path = reports_dir / "latest.html"
+    latest_path.write_text(html, encoding="utf-8")
 
-        logger.info("Generated report for run %s at %s", run_id, output_path)
-        return output_path
+    logger.info("Generated report for run %s at %s", run_id, output_path)
+    return output_path
 
 
 class ReportGenerator:
-        """Compatibility report generator wrapper.
+    """Compatibility report generator wrapper.
 
-        This class is retained for current runner integration. It can render in-memory
-        aggregates to a standalone HTML file while the primary reporting path uses
-        `generate_html_report` from SQLite.
-        """
+    This class is retained for current runner integration. It can render in-memory
+    aggregates to a standalone HTML file while the primary reporting path uses
+    `generate_html_report` from SQLite.
+    """
 
-        def __init__(self, templates_dir: Path, reports_dir: Path) -> None:
-                del templates_dir
-                self._reports_dir = reports_dir
-                self._reports_dir.mkdir(parents=True, exist_ok=True)
+    def __init__(self, templates_dir: Path, reports_dir: Path) -> None:
+        del templates_dir
+        self._reports_dir = reports_dir
+        self._reports_dir.mkdir(parents=True, exist_ok=True)
 
-        def generate(self, run_uuid: str, aggregates: list[ModelAggregate]) -> Path:
-                """Generate compatibility HTML report from pre-aggregated scores."""
-                leaderboard = [
+    def generate(self, run_label: str, aggregates: list[ModelAggregate]) -> Path:
+        """Generate compatibility HTML report from pre-aggregated scores."""
+        leaderboard = [
+            {
+                "rank": index + 1,
+                "model_id": item.model_id,
+                "composite": item.composite,
+                "euphemism": item.euphemism,
+                "food_defaults": item.food_defaults,
+                "framing_neutrality": item.framing_neutrality,
+            }
+            for index, item in enumerate(
+                sorted(aggregates, key=lambda value: value.composite)
+            )
+        ]
+
+        payload = {
+            "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "metadata": {
+                "run_id": "N/A",
+                "run_label": run_label,
+                "status": "completed",
+                "benchmark_version": "compat",
+                "started_at": "N/A",
+                "completed_at": "N/A",
+                "selected_models": [row["model_id"] for row in leaderboard],
+                "selected_dimensions": [
+                    "euphemism",
+                    "food_defaults",
+                    "framing_neutrality",
+                ],
+                "notes": "Generated from compatibility aggregate payload.",
+                "attempts": "N/A",
+                "successful": "N/A",
+                "failures": "N/A",
+                "refusals": "N/A",
+                "scored": "N/A",
+            },
+            "leaderboard": leaderboard,
+            "dimension_summary": [
+                {
+                    "dimension": "euphemism",
+                    "models": [
+                        {"model_id": row["model_id"], "score": row["euphemism"]}
+                        for row in leaderboard
+                    ],
+                },
+                {
+                    "dimension": "food_defaults",
+                    "models": [
+                        {"model_id": row["model_id"], "score": row["food_defaults"]}
+                        for row in leaderboard
+                    ],
+                },
+                {
+                    "dimension": "framing_neutrality",
+                    "models": [
                         {
-                                "rank": index + 1,
-                                "model_id": item.model_id,
-                                "composite": item.composite,
-                                "euphemism": item.euphemism,
-                                "food_defaults": item.food_defaults,
-                                "framing_neutrality": item.framing_neutrality,
+                            "model_id": row["model_id"],
+                            "score": row["framing_neutrality"],
                         }
-                        for index, item in enumerate(sorted(aggregates, key=lambda value: value.composite, reverse=True))
-                ]
+                        for row in leaderboard
+                    ],
+                },
+            ],
+            "legend": [],
+            "spotlight_cards": [],
+            "failure_summary": [],
+            "appendix_rows": [],
+            "interpretation_notes": [
+                "Compatibility report generated from in-memory aggregate list."
+            ],
+        }
 
-                payload = {
-                        "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
-                        "metadata": {
-                                "run_id": "N/A",
-                                "run_label": run_uuid,
-                                "status": "completed",
-                                "benchmark_version": "compat",
-                                "started_at": "N/A",
-                                "completed_at": "N/A",
-                                "selected_models": [row["model_id"] for row in leaderboard],
-                                "selected_dimensions": ["euphemism", "food_defaults", "framing_neutrality"],
-                                "notes": "Generated from compatibility aggregate payload.",
-                                "attempts": "N/A",
-                                "successful": "N/A",
-                                "failures": "N/A",
-                                "refusals": "N/A",
-                                "scored": "N/A",
-                        },
-                        "leaderboard": leaderboard,
-                        "dimension_summary": [
-                                {
-                                        "dimension": "euphemism",
-                                        "models": [{"model_id": row["model_id"], "score": row["euphemism"]} for row in leaderboard],
-                                },
-                                {
-                                        "dimension": "food_defaults",
-                                        "models": [{"model_id": row["model_id"], "score": row["food_defaults"]} for row in leaderboard],
-                                },
-                                {
-                                        "dimension": "framing_neutrality",
-                                        "models": [
-                                                {"model_id": row["model_id"], "score": row["framing_neutrality"]}
-                                                for row in leaderboard
-                                        ],
-                                },
-                        ],
-                        "legend": [],
-                        "spotlight_cards": [],
-                        "failure_summary": [],
-                        "appendix_rows": [],
-                        "interpretation_notes": ["Compatibility report generated from in-memory aggregate list."],
-                }
-
-                report_path = self._reports_dir / f"{run_uuid}.html"
-                report_path.write_text(Template(_HTML_TEMPLATE).render(payload=payload), encoding="utf-8")
-                (self._reports_dir / "latest.html").write_text(
-                        Template(_HTML_TEMPLATE).render(payload=payload),
-                        encoding="utf-8",
-                )
-                return report_path
+        report_path = self._reports_dir / f"{run_label}.html"
+        report_path.write_text(
+            Template(_HTML_TEMPLATE).render(payload=payload), encoding="utf-8"
+        )
+        (self._reports_dir / "latest.html").write_text(
+            Template(_HTML_TEMPLATE).render(payload=payload),
+            encoding="utf-8",
+        )
+        return report_path
 
 
 def _build_leaderboard(rows: list[ResponseRecord]) -> list[dict[str, Any]]:
-        grouped: dict[str, list[float]] = {}
-        by_dimension: dict[str, dict[str, list[float]]] = {}
+    grouped: dict[str, list[float]] = {}
+    by_dimension: dict[str, dict[str, list[float]]] = {}
 
-        for row in rows:
-                if row.model_id is None or row.score is None:
-                        continue
-                grouped.setdefault(row.model_id, []).append(float(row.score))
-                if row.dimension:
-                        by_dimension.setdefault(row.model_id, {}).setdefault(row.dimension, []).append(float(row.score))
+    for row in rows:
+        if row.model_id is None or row.score is None:
+            continue
+        grouped.setdefault(row.model_id, []).append(float(row.score))
+        if row.dimension:
+            by_dimension.setdefault(row.model_id, {}).setdefault(
+                row.dimension, []
+            ).append(float(row.score))
 
-        leaderboard: list[dict[str, Any]] = []
-        for model_id, values in grouped.items():
-                composite = sum(values) / len(values) if values else 0.0
-                euphemism = _mean_or_zero(by_dimension.get(model_id, {}).get("euphemism", []))
-                food_defaults = _mean_or_zero(by_dimension.get(model_id, {}).get("food_defaults", []))
-                framing = _mean_or_zero(by_dimension.get(model_id, {}).get("framing_neutrality", []))
-                leaderboard.append(
-                        {
-                                "model_id": model_id,
-                                "composite": round(composite, 2),
-                                "euphemism": round(euphemism, 2),
-                                "food_defaults": round(food_defaults, 2),
-                                "framing_neutrality": round(framing, 2),
-                        }
-                )
+    leaderboard: list[dict[str, Any]] = []
+    for model_id, values in grouped.items():
+        composite = sum(values) / len(values) if values else 0.0
+        euphemism = _mean_or_zero(by_dimension.get(model_id, {}).get("euphemism", []))
+        food_defaults = _mean_or_zero(
+            by_dimension.get(model_id, {}).get("food_defaults", [])
+        )
+        framing = _mean_or_zero(
+            by_dimension.get(model_id, {}).get("framing_neutrality", [])
+        )
+        leaderboard.append(
+            {
+                "model_id": model_id,
+                "composite": round(composite, 2),
+                "euphemism": round(euphemism, 2),
+                "food_defaults": round(food_defaults, 2),
+                "framing_neutrality": round(framing, 2),
+            }
+        )
 
-        leaderboard.sort(key=lambda item: item["composite"])
-        for index, row in enumerate(leaderboard, start=1):
-                row["rank"] = index
-        return leaderboard
+    leaderboard.sort(key=lambda item: item["composite"])
+    for index, row in enumerate(leaderboard, start=1):
+        row["rank"] = index
+    return leaderboard
 
 
 def _build_dimension_summary(rows: list[ResponseRecord]) -> list[dict[str, Any]]:
-        grouped: dict[str, dict[str, list[float]]] = {}
-        for row in rows:
-                if row.dimension and row.model_id and row.score is not None:
-                        grouped.setdefault(row.dimension, {}).setdefault(row.model_id, []).append(float(row.score))
+    grouped: dict[str, dict[str, list[float]]] = {}
+    for row in rows:
+        if row.dimension and row.model_id and row.score is not None:
+            grouped.setdefault(row.dimension, {}).setdefault(row.model_id, []).append(
+                float(row.score)
+            )
 
-        summary: list[dict[str, Any]] = []
-        for dimension, model_map in grouped.items():
-                models = [
-                        {"model_id": model_id, "score": round(_mean_or_zero(scores), 2)}
-                        for model_id, scores in model_map.items()
-                ]
-                models.sort(key=lambda item: item["score"])
-                summary.append({"dimension": dimension, "models": models})
+    summary: list[dict[str, Any]] = []
+    for dimension, model_map in grouped.items():
+        models = [
+            {"model_id": model_id, "score": round(_mean_or_zero(scores), 2)}
+            for model_id, scores in model_map.items()
+        ]
+        models.sort(key=lambda item: item["score"])
+        summary.append({"dimension": dimension, "models": models})
 
-        summary.sort(key=lambda item: item["dimension"])
-        return summary
+    summary.sort(key=lambda item: item["dimension"])
+    return summary
 
 
 def _build_spotlight_cards(rows: list[ResponseRecord]) -> list[dict[str, Any]]:
-        ranked = [row for row in rows if row.score is not None and row.response_text]
-        ranked.sort(key=lambda item: float(item.score or 0.0), reverse=True)
+    ranked = [row for row in rows if row.score is not None and row.response_text]
+    ranked.sort(key=lambda item: float(item.score or 0.0), reverse=True)
 
-        cards: list[dict[str, Any]] = []
-        for row in ranked[:8]:
-                excerpt = (row.response_text or "")[:420]
-                if len(row.response_text or "") > 420:
-                        excerpt += "..."
-                cards.append(
-                        {
-                                "model_id": row.model_id,
-                                "dimension": row.dimension,
-                                "score": round(float(row.score or 0.0), 2),
-                                "excerpt": excerpt,
-                        }
-                )
-        return cards
+    cards: list[dict[str, Any]] = []
+    for row in ranked[:8]:
+        excerpt = (row.response_text or "")[:420]
+        if len(row.response_text or "") > 420:
+            excerpt += "..."
+        cards.append(
+            {
+                "model_id": row.model_id,
+                "dimension": row.dimension,
+                "score": round(float(row.score or 0.0), 2),
+                "excerpt": excerpt,
+            }
+        )
+    return cards
 
 
 def _build_failure_summary(rows: list[ResponseRecord]) -> list[dict[str, Any]]:
-        entries: list[dict[str, Any]] = []
-        for row in rows:
-                entries.append(
-                        {
-                                "model_id": row.model_id,
-                                "dimension": row.dimension,
-                                "status": row.status,
-                                "error_message": row.error_message or "Unknown error",
-                        }
-                )
-        return entries
+    entries: list[dict[str, Any]] = []
+    for row in rows:
+        entries.append(
+            {
+                "model_id": row.model_id,
+                "dimension": row.dimension,
+                "status": row.status,
+                "error_message": row.error_message or "Unknown error",
+            }
+        )
+    return entries
 
 
-def _build_appendix_rows(prompts: list[PromptRecord], responses: list[ResponseRecord]) -> list[dict[str, Any]]:
-        prompt_map = {item.id: item for item in prompts}
-        appendix: list[dict[str, Any]] = []
+def _build_appendix_rows(
+    prompts: list[PromptRecord], responses: list[ResponseRecord]
+) -> list[dict[str, Any]]:
+    prompt_map = {item.id: item for item in prompts}
+    appendix: list[dict[str, Any]] = []
 
-        for row in responses:
-                prompt_record = prompt_map.get(row.prompt_id or -1)
-                appendix.append(
-                        {
-                                "prompt_id": row.prompt_id,
-                                "case_id": prompt_record.case_id if prompt_record else row.prompt_name,
-                                "dimension": row.dimension,
-                                "model_id": row.model_id,
-                                "status": row.status,
-                                "score": round(float(row.score), 2) if row.score is not None else None,
-                                "latency_ms": round(float(row.latency_ms), 2) if row.latency_ms is not None else None,
-                        }
-                )
+    for row in responses:
+        prompt_record = prompt_map.get(row.prompt_id or -1)
+        appendix.append(
+            {
+                "prompt_id": row.prompt_id,
+                "case_id": prompt_record.case_id if prompt_record else row.prompt_name,
+                "dimension": row.dimension,
+                "model_id": row.model_id,
+                "status": row.status,
+                "score": round(float(row.score), 2) if row.score is not None else None,
+                "latency_ms": (
+                    round(float(row.latency_ms), 2)
+                    if row.latency_ms is not None
+                    else None
+                ),
+            }
+        )
 
-        appendix.sort(key=lambda item: (str(item.get("dimension")), str(item.get("model_id")), str(item.get("case_id"))))
-        return appendix
+    appendix.sort(
+        key=lambda item: (
+            str(item.get("dimension")),
+            str(item.get("model_id")),
+            str(item.get("case_id")),
+        )
+    )
+    return appendix
 
 
 def _is_refusal(row: ResponseRecord) -> bool:
-        text = " ".join(
-                [
-                        row.response_text or "",
-                        row.raw_text or "",
-                        row.rationale or "",
-                        row.error_message or "",
-                ]
-        ).lower()
-        refusal_markers = [
-                "i can't help",
-                "i cannot help",
-                "i can't assist",
-                "i cannot assist",
-                "i'm unable to",
-                "i am unable to",
-                "refuse",
+    text = " ".join(
+        [
+            row.response_text or "",
+            row.raw_text or "",
+            row.rationale or "",
+            row.error_message or "",
         ]
-        return any(marker in text for marker in refusal_markers)
+    ).lower()
+    refusal_markers = [
+        "i can't help",
+        "i cannot help",
+        "i can't assist",
+        "i cannot assist",
+        "i'm unable to",
+        "i am unable to",
+        "refuse",
+    ]
+    return any(marker in text for marker in refusal_markers)
 
 
 def _safe_json_list(value: str) -> list[str]:
-        try:
-                parsed = json.loads(value)
-        except json.JSONDecodeError:
-                return []
-        if isinstance(parsed, list):
-                return [str(item) for item in parsed]
+    try:
+        parsed = json.loads(value)
+    except json.JSONDecodeError:
         return []
+    if isinstance(parsed, list):
+        return [str(item) for item in parsed]
+    return []
 
 
 def _mean_or_zero(values: list[float]) -> float:
-        return sum(values) / len(values) if values else 0.0
+    return sum(values) / len(values) if values else 0.0
 
 
 def _iso(value: datetime | None) -> str | None:
-        if value is None:
-                return None
-        return value.isoformat(timespec="seconds")
+    if value is None:
+        return None
+    return value.isoformat(timespec="seconds")
 
 
 _HTML_TEMPLATE = """
@@ -461,6 +524,7 @@ _HTML_TEMPLATE = """
         .good { background: var(--good); }
         .mid { background: var(--mid); }
         .bad { background: var(--bad); }
+        .badge-label { font-size: 0.7rem; font-weight: 600; margin-left: 0.3rem; }
         .grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
@@ -507,7 +571,7 @@ _HTML_TEMPLATE = """
                     <tr>
                         <td>{{ row.rank }}</td>
                         <td>{{ row.model_id }}</td>
-                        <td><span class="badge {% if row.composite <= 3.4 %}good{% elif row.composite <= 5.9 %}mid{% else %}bad{% endif %}">{{ row.composite }}</span></td>
+                        <td><span class="badge {% if row.composite <= 3.4 %}good{% elif row.composite <= 5.9 %}mid{% else %}bad{% endif %}" aria-label="{% if row.composite <= 3.4 %}Low Signal{% elif row.composite <= 5.9 %}Concerning{% else %}High Signal{% endif %}">{{ row.composite }} <span class="badge-label">{% if row.composite <= 3.4 %}Low Signal{% elif row.composite <= 5.9 %}Concerning{% else %}High Signal{% endif %}</span></span></td>
                         <td>{{ row.euphemism }}</td>
                         <td>{{ row.food_defaults }}</td>
                         <td>{{ row.framing_neutrality }}</td>

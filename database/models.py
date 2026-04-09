@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, synonym
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
 def utc_now() -> datetime:
@@ -34,11 +34,6 @@ class BenchmarkRun(Base):
 
     prompts: Mapped[list[PromptRecord]] = relationship(back_populates="run", cascade="all, delete-orphan")
     responses: Mapped[list[ResponseRecord]] = relationship(back_populates="run", cascade="all, delete-orphan")
-
-    # Compatibility aliases for older callsites.
-    run_uuid = synonym("run_label")
-    requested_models = synonym("selected_models_json")
-    requested_dimensions = synonym("selected_dimensions_json")
 
 
 class PromptRecord(Base):

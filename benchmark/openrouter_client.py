@@ -250,7 +250,7 @@ class OpenRouterClient:
 
     def generate(
         self,
-        model_id: str,
+        model: str,
         prompt: str,
         temperature: float,
         max_tokens: int,
@@ -258,7 +258,7 @@ class OpenRouterClient:
         """Backward-compatible text generation helper.
 
         Args:
-            model_id: Model identifier.
+            model: Model identifier.
             prompt: Prompt text.
             temperature: Sampling temperature.
             max_tokens: Output token limit.
@@ -267,7 +267,7 @@ class OpenRouterClient:
             Completion text.
         """
         completion = self.chat_completion(
-            model=model_id,
+            model=model,
             messages=build_user_message(prompt),
             temperature=temperature,
             max_tokens=max_tokens,

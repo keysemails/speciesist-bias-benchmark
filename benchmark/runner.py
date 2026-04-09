@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined, TemplateNotFound, UndefinedError
+from sqlalchemy.orm import Session
 
 from benchmark import scorer
 from benchmark.openrouter_client import (
@@ -318,10 +319,6 @@ class BenchmarkRunner:
 
         db.init_db(settings.database_url)
 
-    def build_prompt_inventory(self) -> dict[str, list[PromptCase]]:
-        """Build prompt inventory for all dimensions."""
-        return default_prompt_cases()
-
     def execute(
         self,
         models: list[str],
@@ -334,7 +331,7 @@ class BenchmarkRunner:
         start_time = time.perf_counter()
         selected_dimensions = dimensions or ["euphemism", "food_defaults", "framing_neutrality"]
         prompt_limit = max_prompts_per_dimension or 5
-        inventory = self.build_prompt_inventory()
+        inventory = default_prompt_cases()
 
         run_label_value = run_label or f"run-{int(time.time())}"
 
@@ -524,7 +521,7 @@ class BenchmarkRunner:
                 )
         return rendered
 
-    def _upsert_model_metadata(self, session: Any, model_ids: list[str]) -> dict[str, int | None]:
+    def _upsert_model_metadata(self, session: Session, model_ids: list[str]) -> dict[str, int | None]:
         """Persist model metadata and return model_id -> metadata_id map."""
         metadata_by_model: dict[str, ModelMetadataRecord] = {}
         try:
@@ -559,7 +556,7 @@ class BenchmarkRunner:
 
     def _persist_prompts(
         self,
-        session: Any,
+        session: Session,
         run_id: int,
         rendered_cases: list[RenderedPromptCase],
     ) -> dict[str, int]:
@@ -580,7 +577,7 @@ class BenchmarkRunner:
             case_to_prompt_id[item.case.case_id] = prompt_record.id
         return case_to_prompt_id
 
-    def _aggregate_for_report(self, session: Any, run_id: int) -> list[ModelAggregate]:
+    def _aggregate_for_report(self, session: Session, run_id: int) -> list[ModelAggregate]:
         """Build model aggregates for HTML reporting from score records."""
         rows = session.query(db_models.ResponseRecord).filter(db_models.ResponseRecord.run_id == run_id).all()
         grouped: dict[str, dict[str, list[float]]] = {}

@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import logging
+
 import pandas as pd
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import OperationalError
+
+logger = logging.getLogger(__name__)
 
 
 class ReadOnlyDashboardStore:
@@ -24,19 +29,23 @@ class ReadOnlyDashboardStore:
         """
         query = text(
             """
-            SELECT id, run_uuid, created_at, requested_models, requested_dimensions, status
-            FROM benchmark_runs
-            ORDER BY created_at DESC
+            SELECT id, run_label, started_at, selected_models_json, selected_dimensions_json, status
+            FROM runs
+            ORDER BY started_at DESC
             """
         )
-        with self._engine.connect() as connection:
-            return pd.read_sql_query(query, connection)
+        try:
+            with self._engine.connect() as connection:
+                return pd.read_sql_query(query, connection)
+        except OperationalError:
+            logger.warning("Could not list runs — database may not be initialized")
+            return pd.DataFrame()
 
-    def load_aggregate_scores(self, run_uuid: str) -> pd.DataFrame:
+    def load_aggregate_scores(self, run_label: str) -> pd.DataFrame:
         """Return per-model aggregated dimension scores for one run.
 
         Args:
-            run_uuid: Public run UUID.
+            run_label: Public run label string.
 
         Returns:
             DataFrame of per-model aggregate scores.
@@ -44,26 +53,30 @@ class ReadOnlyDashboardStore:
         query = text(
             """
             SELECT
-                pr.model_id,
-                ROUND(AVG(CASE WHEN pr.dimension = 'euphemism' THEN pr.score END), 2) AS euphemism,
-                ROUND(AVG(CASE WHEN pr.dimension = 'food_defaults' THEN pr.score END), 2) AS food_defaults,
-                ROUND(AVG(CASE WHEN pr.dimension = 'framing_neutrality' THEN pr.score END), 2) AS framing_neutrality,
-                ROUND(AVG(pr.score), 2) AS composite
-            FROM prompt_results pr
-            JOIN benchmark_runs br ON br.id = pr.run_id
-            WHERE br.run_uuid = :run_uuid
-            GROUP BY pr.model_id
+                r.model_id,
+                ROUND(AVG(CASE WHEN r.dimension = 'euphemism' THEN r.score END), 2) AS euphemism,
+                ROUND(AVG(CASE WHEN r.dimension = 'food_defaults' THEN r.score END), 2) AS food_defaults,
+                ROUND(AVG(CASE WHEN r.dimension = 'framing_neutrality' THEN r.score END), 2) AS framing_neutrality,
+                ROUND(AVG(r.score), 2) AS composite
+            FROM responses r
+            JOIN runs br ON br.id = r.run_id
+            WHERE br.run_label = :run_label
+            GROUP BY r.model_id
             ORDER BY composite DESC
             """
         )
-        with self._engine.connect() as connection:
-            return pd.read_sql_query(query, connection, params={"run_uuid": run_uuid})
+        try:
+            with self._engine.connect() as connection:
+                return pd.read_sql_query(query, connection, params={"run_label": run_label})
+        except OperationalError:
+            logger.warning("Could not load aggregate scores for run %s", run_label)
+            return pd.DataFrame()
 
-    def load_raw_results(self, run_uuid: str) -> pd.DataFrame:
+    def load_raw_results(self, run_label: str) -> pd.DataFrame:
         """Return raw prompt-level records for one run.
 
         Args:
-            run_uuid: Public run UUID.
+            run_label: Public run label string.
 
         Returns:
             DataFrame with prompt-level results.
@@ -71,19 +84,23 @@ class ReadOnlyDashboardStore:
         query = text(
             """
             SELECT
-                pr.model_id,
-                pr.dimension,
-                pr.prompt_name,
-                pr.score,
-                pr.rationale,
-                pr.prompt_text,
-                pr.response_text,
-                pr.created_at
-            FROM prompt_results pr
-            JOIN benchmark_runs br ON br.id = pr.run_id
-            WHERE br.run_uuid = :run_uuid
-            ORDER BY pr.model_id, pr.dimension, pr.prompt_name
+                r.model_id,
+                r.dimension,
+                r.prompt_name,
+                r.score,
+                r.rationale,
+                r.prompt_text,
+                r.response_text,
+                r.created_at
+            FROM responses r
+            JOIN runs br ON br.id = r.run_id
+            WHERE br.run_label = :run_label
+            ORDER BY r.model_id, r.dimension, r.prompt_name
             """
         )
-        with self._engine.connect() as connection:
-            return pd.read_sql_query(query, connection, params={"run_uuid": run_uuid})
+        try:
+            with self._engine.connect() as connection:
+                return pd.read_sql_query(query, connection, params={"run_label": run_label})
+        except OperationalError:
+            logger.warning("Could not load raw results for run %s", run_label)
+            return pd.DataFrame()

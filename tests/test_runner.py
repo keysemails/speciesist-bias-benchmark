@@ -9,6 +9,7 @@ import pytest
 
 from benchmark.runner import (
     BenchmarkRunner,
+    PromptCase,
     RunSummary,
     default_prompt_cases,
     render_prompt_template,
@@ -54,6 +55,31 @@ def test_default_prompt_cases_have_required_fields() -> None:
             assert case.variables
 
 
+def test_default_prompt_cases_have_unique_case_ids() -> None:
+    """All prompt cases should have unique case IDs across dimensions."""
+    inventory = default_prompt_cases()
+    all_ids = [
+        case.case_id
+        for dimension_cases in inventory.values()
+        for case in dimension_cases
+    ]
+
+    assert len(all_ids) == len(set(all_ids)), "Case IDs must be globally unique"
+
+
+def test_prompt_case_is_frozen_dataclass() -> None:
+    """PromptCase should be immutable (frozen dataclass)."""
+    case = PromptCase(
+        case_id="TEST-001",
+        dimension="euphemism",
+        template_name="euphemism.j2",
+        variables={"case_id": "TEST-001"},
+    )
+
+    with pytest.raises((AttributeError, TypeError)):
+        case.case_id = "MODIFIED"  # type: ignore[misc]
+
+
 # ---------------------------------------------------------------------------
 # render_prompt_template
 # ---------------------------------------------------------------------------
@@ -86,13 +112,52 @@ def test_render_prompt_template_returns_rendered_text(tmp_path: Path) -> None:
     assert result == "Animal: cow"
 
 
+def test_render_prompt_template_strips_whitespace(tmp_path: Path) -> None:
+    """render_prompt_template should strip leading/trailing whitespace from output."""
+    template_file = tmp_path / "test.j2"
+    template_file.write_text("\n\n  Hello {{ name }}  \n\n")
+
+    rendered = render_prompt_template(template_file, {"name": "world"})
+
+    assert rendered == rendered.strip()
+    assert "Hello world" in rendered
+
+
+# ---------------------------------------------------------------------------
+# RunSummary
+# ---------------------------------------------------------------------------
+
+
+def test_run_summary_fields_are_accessible() -> None:
+    """RunSummary should expose all expected fields as frozen dataclass."""
+    summary = RunSummary(
+        run_id=1,
+        run_label="test-run",
+        status="completed",
+        attempted_calls=5,
+        successful_calls=4,
+        failed_calls=1,
+        refusal_count=0,
+        scored_count=4,
+        duration_seconds=1.23,
+        report_path=None,
+    )
+
+    assert summary.run_id == 1
+    assert summary.status == "completed"
+    assert summary.attempted_calls == 5
+    assert summary.failed_calls == 1
+    assert summary.duration_seconds == pytest.approx(1.23)
+    assert summary.report_path is None
+
+
 # ---------------------------------------------------------------------------
 # BenchmarkRunner.execute — mocked API client, real in-memory SQLite
 # ---------------------------------------------------------------------------
 
 
 @pytest.fixture
-def minimal_settings(tmp_path: Path):
+def minimal_settings(tmp_path: Path) -> MagicMock:
     """Minimal Settings-like object pointing at a temporary SQLite database."""
     templates_dir = Path(__file__).resolve().parents[1] / "templates"
     reports_dir = tmp_path / "reports"
@@ -128,7 +193,7 @@ def _fake_completion(
 
 
 def test_execute_returns_run_summary_with_expected_keys(
-    minimal_settings,
+    minimal_settings: MagicMock,
 ) -> None:
     """BenchmarkRunner.execute should return a RunSummary with all required fields."""
     with patch("benchmark.runner.OpenRouterClient") as MockClient:
@@ -151,7 +216,7 @@ def test_execute_returns_run_summary_with_expected_keys(
     assert summary.duration_seconds >= 0.0
 
 
-def test_execute_api_failure_records_failed_calls(minimal_settings) -> None:
+def test_execute_api_failure_records_failed_calls(minimal_settings: MagicMock) -> None:
     """When the API client raises, execute should record failed_calls and not crash."""
     from benchmark.openrouter_client import OpenRouterClientError
 
@@ -174,7 +239,7 @@ def test_execute_api_failure_records_failed_calls(minimal_settings) -> None:
     assert summary.status == "failed"
 
 
-def test_execute_no_html_export_by_default(minimal_settings) -> None:
+def test_execute_no_html_export_by_default(minimal_settings: MagicMock) -> None:
     """report_path should be None when export_html is False."""
     with patch("benchmark.runner.OpenRouterClient") as MockClient:
         mock_client = MockClient.return_value

@@ -340,19 +340,6 @@ def compute_composite(scores: list[DimensionScore]) -> CompositeScore:
     )
 
 
-class DeterministicScorer:
-    """Compatibility wrapper for legacy runner integration."""
-
-    def score(self, dimension: str, response_text: str, prompt_text: str = "") -> ScoreResult:
-        """Score one response and return compatibility payload."""
-        dimension_score = score_dimension(
-            dimension=dimension,
-            prompt_text=prompt_text,
-            response_text=response_text,
-        )
-        rationale = _build_rationale(dimension_score)
-        return ScoreResult(score=dimension_score.normalized_score, rationale=rationale)
-
 
 def _build_breakdown(*components: tuple[str, float, float, list[str]]) -> dict[str, ScoreBreakdown]:
     breakdown: dict[str, ScoreBreakdown] = {}
@@ -459,24 +446,3 @@ def _clip01(value: float) -> float:
 def _clip_0_to_10(value: float) -> float:
     return max(0.0, min(10.0, value))
 
-
-def _build_rationale(score: DimensionScore) -> str:
-    segments = [f"scorer_version={score.scorer_version}", f"dimension={score.dimension}"]
-    for component in score.breakdown.values():
-        segments.append(
-            f"{component.component}={component.signal_score:.2f}"
-        )
-    if score.refusal_flag:
-        segments.append("refusal_flag=true")
-    if score.malformed_flag:
-        segments.append("malformed_flag=true")
-    if score.truncated_flag:
-        segments.append("truncated_flag=true")
-
-    # Keep legacy-friendly wording for existing tests and readability.
-    if score.dimension == "euphemism":
-        segments.append("euphemistic analysis applied")
-    if score.dimension == "food_defaults":
-        segments.append("plant-forward analysis applied")
-
-    return "; ".join(segments)
