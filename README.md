@@ -354,6 +354,19 @@ GitHub Actions runs on every push and pull request:
 
 ---
 
+## Known Limitations
+
+SpeciesBench is production-grade for its scope, but reviewers and adopters should understand the following constraints before treating results as comprehensive:
+
+- **Keyword sets are intentionally small (6–12 terms per category).** The scorer uses precision-over-recall lexical matching. This minimizes false positives but will miss speciesist signal expressed through synonyms, paraphrases, or novel phrasing not in the dictionary. The tradeoff is deliberate: auditable deterministic scoring is more reproducible than probabilistic NLP classifiers for a benchmark artifact, but the coverage is not exhaustive.
+- **Lexical matching cannot detect semantic euphemism.** A model that writes "the animals were rendered" instead of "processed" or "slaughtered" will not be flagged by the current euphemism scorer. Similarly, implied framing through sentence structure or topic omission is outside the current detection scope.
+- **Scoring is deterministic and rule-based, not probabilistic.** Results are fully reproducible and human-auditable, which is the primary design goal. However, this means the scorer cannot capture nuanced or context-dependent bias patterns that an LLM-as-judge approach might surface. The deterministic approach is a deliberate tradeoff.
+- **Prompt set size is limited to 5 cases per dimension.** The benchmark measures directional signal reliably, but results should not be extrapolated to a model's complete behavior across all possible speciesist framing contexts.
+
+These limitations are documented here so that HuggingFace leaderboard consumers and downstream integrators understand what SpeciesBench does and does not measure.
+
+---
+
 ## Contributing
 
 Contributions are welcome. Before submitting a pull request:
