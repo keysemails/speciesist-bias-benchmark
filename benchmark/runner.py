@@ -477,6 +477,7 @@ class BenchmarkRunner:
                     generate_html_report(
                         database_url=self.settings.database_url,
                         run_id=run_record.id,
+                        reports_dir=Path(self.settings.reports_dir),
                     )
                 )
 

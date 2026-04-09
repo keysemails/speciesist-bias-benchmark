@@ -5,8 +5,10 @@ from __future__ import annotations
 import logging
 
 import pandas as pd
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
+
+from database.db import create_engine_and_session
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +21,7 @@ class ReadOnlyDashboardStore:
     """
 
     def __init__(self, database_url: str) -> None:
-        self._engine = create_engine(database_url, future=True)
+        self._engine, _ = create_engine_and_session(database_url)
 
     def list_runs(self) -> pd.DataFrame:
         """Return benchmark run list.

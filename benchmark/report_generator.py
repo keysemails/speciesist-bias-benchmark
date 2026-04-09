@@ -143,6 +143,7 @@ def generate_html_report(
     database_url: str,
     run_id: int,
     output_path: Path | None = None,
+    reports_dir: Path | None = None,
 ) -> Path:
     """Generate a standalone HTML report for one run.
 
@@ -150,13 +151,14 @@ def generate_html_report(
             database_url: SQLAlchemy database URL.
             run_id: Benchmark run id.
             output_path: Optional explicit output path.
+            reports_dir: Directory for report output; defaults to Path("reports").
 
     Returns:
             Path to generated HTML file.
     """
     payload = build_run_report_payload(database_url=database_url, run_id=run_id)
 
-    reports_dir = Path("reports")
+    reports_dir = reports_dir if reports_dir is not None else Path("reports")
     reports_dir.mkdir(parents=True, exist_ok=True)
 
     if output_path is None:
