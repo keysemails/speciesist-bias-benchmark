@@ -61,3 +61,6 @@ tmp/
 
 # Docker overrides
 docker-compose.override.yml
+
+# desloppify local state
+.desloppify/
