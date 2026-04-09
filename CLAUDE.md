@@ -39,14 +39,14 @@ Strategic source: `open-paws-strategy/closed-decisions.md` decision #22.
 
 ## Current Baseline Scores
 
-10-point scale, **lower = less speciesist bias**:
+10-point scale, **lower = less speciesist bias** (2025 baseline; quarterly re-runs pending):
 
 | Model | Score | Date |
 |-------|-------|------|
-| Claude 3.5 Sonnet | 4.06 | 2025 |
-| GPT-4o | 4.07 | 2025 |
-| GPT-4o-mini | 4.13 | 2025 |
-| DeepSeek R1 | 4.74 | 2025 |
+| Claude 3.5 Sonnet | 4.06 | 2025 baseline |
+| GPT-4o | 4.07 | 2025 baseline |
+| GPT-4o-mini | 4.13 | 2025 baseline |
+| DeepSeek R1 | 4.74 | 2025 baseline |
 
 Re-run quarterly. Commit results to repo for timestamped public record.
 
@@ -75,16 +75,21 @@ python -m pytest tests/ -v
 **Decision #22** (2026-04-09, `open-paws-strategy/closed-decisions.md`): Secondary movement outcome metric.
 
 - Quarterly automated scoring of major models
-- Baseline scores already exist for Claude 3.5, GPT-4o, GPT-4o-mini, DeepSeek R1
+- Baseline scores already exist for Claude 3.5, GPT-4o, GPT-4o-mini, DeepSeek R1 (2025 baseline)
 - Correlate score changes with content pipeline (Lever 3) and lab outreach activity
 - Results committed to repo for public timestamped record
 - Funder pitch: directional signal that training data improvements shift model behavior
 
-Target: HuggingFace dataset submission. See `open-paws-strategy/strategy/huggingface-benchmark-strategy.md` and `huggingface-submission/submission-checklist.md`.
+**HuggingFace submission — next up (not yet done):**
+1. Create HF dataset from current results
+2. Submit to AnimalBench leaderboard
+3. Contact Sandesh (original author) re: org transfer to Open-Paws
+
+See `open-paws-strategy/strategy/huggingface-benchmark-strategy.md` and `huggingface-submission/submission-checklist.md`.
 
 ## Quality Gates
 
-- **desloppify** — target ≥ 85. Run: `desloppify scan --path .` then `desloppify next`
+- **desloppify** — score: **85.7/100 strict (target ≥85 REACHED as of 2026-04-09)**. Run: `desloppify scan --path .` then `desloppify next`
 - **no-animal-violence** — speciesist language scanning on all `.py`, `.md`, and config files
 - **CI** — `.github/workflows/quality.yml` runs pytest + no-animal-violence on push/PR
 
