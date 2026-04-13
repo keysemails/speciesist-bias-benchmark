@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from jinja2 import Environment, FileSystemLoader, StrictUndefined, TemplateNotFound, UndefinedError
+from jinja2 import Environment, FileSystemLoader, StrictUndefined, TemplateNotFound, UndefinedError, select_autoescape
 from sqlalchemy.orm import Session
 
 from benchmark import scorer
@@ -82,12 +82,15 @@ def render_prompt_template(template_path: Path, context: dict[str, Any]) -> str:
     if not template_path.exists():
         raise FileNotFoundError(f"Template file not found: {template_path}")
 
+    # Prompt templates are plain text (.j2) — autoescape is enabled for HTML/XML
+    # extensions only; disabled for plain-text prompt templates to avoid escaping
+    # special characters in natural-language benchmark prompts.
     environment = Environment(
         loader=FileSystemLoader(str(template_path.parent)),
         undefined=StrictUndefined,
         trim_blocks=True,
         lstrip_blocks=True,
-        autoescape=False,
+        autoescape=select_autoescape(["html", "htm", "xml"]),
     )
 
     try:
