@@ -1,5 +1,7 @@
 name: Quality
+
 on: [push, pull_request]
+
 jobs:
   typecheck:
     runs-on: ubuntu-latest
@@ -10,10 +12,61 @@ jobs:
           python-version: '3.11'
       - run: pip install -r requirements.txt
       - run: python -m pytest tests/ -v || echo "No tests or tests failed"
+
   no-animal-violence:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: Open-Paws/no-animal-violence-action@main
+      - uses: Open-Paws/no-animal-violence-action@v1
         with:
-          path: '.'
+          fail_on_error: true
+          fail_on_warning: false
+
+  desloppify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Cache desloppify install
+        id: cache-desloppify
+        uses: actions/cache@v4
+        with:
+          path: /tmp/desloppify
+          key: desloppify-${{ runner.os }}-${{ hashFiles('.github/workflows/*.yml') }}
+
+      - name: Clone desloppify
+        if: steps.cache-desloppify.outputs.cache-hit != 'true'
+        # Clone without submodules — open-paws-strategy is private and unavailable in CI.
+        run: |
+          git clone --no-recurse-submodules \
+            https://github.com/Open-Paws/desloppify.git /tmp/desloppify
+
+      - name: Install desloppify
+        run: pip install --quiet "/tmp/desloppify[full]"
+
+      - name: Run desloppify score gate (threshold 70)
+        run: |
+          set -euo pipefail
+          SCAN_OUT=$(desloppify scan --path . --profile ci --no-badge 2>&1 || true)
+          echo "${SCAN_OUT}"
+          SCORE=$(echo "${SCAN_OUT}" | grep -oP 'objective \K[\d.]+(?=/100)' | head -1)
+          if [ -z "${SCORE}" ]; then
+            echo "ERROR: could not extract objective score from desloppify output."
+            exit 1
+          fi
+          python3 - <<EOF
+          score     = float("${SCORE}")
+          threshold = 70.0
+          passed    = score >= threshold
+          print(f"Desloppify objective score: {score}/100 (threshold {threshold})")
+          if not passed:
+              raise SystemExit(f"FAIL: score {score} is below threshold {threshold}")
+          print("PASS")
+          EOF
